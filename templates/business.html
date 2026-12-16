@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/customers.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sales.css') }}">
+<div class="page-head">
+  <div><h1 class="page-title">Invoice settings</h1><p class="st-sub">Business details printed on customer tax invoices</p></div>
+  <a class="btn btn-white" href="/sales">Back to Sales</a>
+</div>
+<div class="card biz-card">
+  <div id="biz-error" class="banner banner-error" hidden><span></span></div>
+  <form id="biz-form" novalidate>
+    <div class="biz-grid">
+      <label class="field"><span>Agency / legal business name *</span><input class="input" name="name" maxlength="120" required></label>
+      <label class="field"><span>GSTIN (if registered)</span><input class="input" name="gstin" maxlength="15" autocapitalize="characters"></label>
+      <label class="field"><span>PAN</span><input class="input" name="pan" maxlength="10" autocapitalize="characters" placeholder="ABCDE1234F"><small class="hint">Must match the PAN embedded in your GSTIN.</small></label>
+      <label class="field biz-wide"><span>Registered business address *</span><textarea class="textarea" name="address" maxlength="300" required></textarea></label>
+      <label class="field"><span>State *</span><select class="select" name="state_code" required><option value="">Choose state</option></select><small class="hint">Must match the first two digits of the agency GSTIN.</small></label>
+      <label class="field"><span>Invoice number prefix</span><input class="input" name="invoice_prefix" maxlength="8" value="S"></label>
+      <label class="field"><span>Phone</span><input class="input" name="phone" maxlength="30"></label>
+      <label class="field"><span>Email</span><input class="input" name="email" maxlength="120" type="email"></label>
+      <label class="field"><span>Bank name</span><input class="input" name="bank_name" maxlength="100"></label>
+      <label class="field"><span>Bank account</span><input class="input" name="bank_account" maxlength="40"></label>
+      <label class="field"><span>Bank IFSC</span><input class="input" name="bank_ifsc" maxlength="20"></label>
+      <label class="field biz-wide"><span>Terms / payment notes</span><textarea class="textarea" name="terms" maxlength="500"></textarea></label>
+    </div>
+    <div class="biz-image-settings">
+      <div class="biz-image-card">
+        <div><h3>UPI QR code</h3><p class="hint">Printed below your bank details on customer invoices. Upload the QR image provided by your bank or UPI app.</p></div>
+        <img id="biz-qr-preview" class="biz-image-preview biz-qr-preview" alt="UPI QR code preview" hidden>
+        <label class="field"><span>Choose QR image (PNG or JPG, max 2 MB and 4000 px per side)</span><input class="input" id="biz-qr-file" type="file" accept="image/png,image/jpeg"></label>
+        <div class="biz-image-actions"><button class="btn btn-white" id="biz-qr-upload" type="button" disabled>Upload / replace QR</button><button class="btn btn-ghost" id="biz-qr-remove" type="button" hidden>Remove QR</button></div>
+      </div>
+      <div class="biz-image-card">
+        <div><h3>Digital signature</h3><p class="hint">Printed above “Authorized signatory”. Use a transparent PNG for the cleanest result. This is a visual signature image, not a cryptographic DSC.</p></div>
+        <img id="biz-signature-preview" class="biz-image-preview biz-signature-preview" alt="Digital signature preview" hidden>
+        <label class="field"><span>Choose signature image (PNG or JPG, max 2 MB and 4000 px per side)</span><input class="input" id="biz-signature-file" type="file" accept="image/png,image/jpeg"></label>
+        <div class="biz-image-actions"><button class="btn btn-white" id="biz-signature-upload" type="button" disabled>Upload / replace signature</button><button class="btn btn-ghost" id="biz-signature-remove" type="button" hidden>Remove signature</button></div>
+      </div>
+    </div>
+    <p class="hint">Business details and selected invoice images are copied into each invoice when it is created. Later image changes affect new invoices; invoices created before this feature can use the currently configured images. The signature can be switched on or off separately on each saved invoice.</p>
+    <div class="form-actions"><button class="btn btn-dark" type="submit">Save invoice settings</button></div>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/customers_common.js') }}"></script><script src="{{ url_for('static', filename='js/business.js') }}"></script>{% endblock %}

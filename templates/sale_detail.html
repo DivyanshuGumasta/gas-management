@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/customers.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sales.css') }}">
+<div id="rc-error" class="banner banner-error" hidden><span></span><button class="btn btn-ghost btn-sm" id="rc-retry" type="button">Retry</button></div>
+<div id="rc-main" hidden>
+  <div class="page-head rc-screen-head">
+    <div class="title-block"><a class="back-btn" href="/sales" aria-label="Back to Sales"><i data-cicon="chevronLeft"></i></a>
+      <div><h1 id="rc-title">Invoice</h1><small id="rc-sub"></small></div>
+    </div>
+    <button class="btn btn-danger-outline" id="rc-cancel" type="button">Cancel invoice</button>
+  </div>
+  <div class="rc-wrap rc-invoice-wrap">
+    <div class="rc-banner rc-saved" id="rc-saved" hidden><i data-cicon="check"></i>Invoice saved. Print or save as PDF.</div>
+    <div class="rc-banner rc-void" id="rc-void" hidden>
+    <b>Cancelled invoice</b><span>This invoice is retained for audit history and is not valid for payment.</span>
+    <span id="rc-cancel-detail"></span>
+  </div>
+    <article class="rc-paper rc-tax-invoice" id="rc-paper">
+      <div class="rc-stamp" id="rc-stamp" hidden>CANCELLED</div>
+      <header class="rc-invoice-head">
+        <div><h2 class="rc-biz" id="rc-biz-name"></h2><p id="rc-biz-address"></p><p id="rc-biz-contact"></p><b id="rc-biz-gstin"></b><small id="rc-biz-pan"></small></div>
+        <div class="rc-doc-type"><strong id="rc-doc-type">INVOICE</strong><small id="rc-copy-label">Customer copy</small></div>
+      </header>
+      <div class="rc-invoice-meta">
+        <div><span>Invoice number</span><b id="rc-number"></b></div>
+        <div><span>Invoice date</span><b id="rc-date"></b></div>
+        <div><span>Place of supply</span><b id="rc-place"></b></div>
+        <div><span>Reverse charge</span><b>No</b></div>
+      </div>
+      <section class="rc-bill-to"><b>Bill to</b><strong id="rc-customer"></strong><span id="rc-customer-address"></span><span id="rc-customer-gstin"></span></section>
+      <div class="rc-table-wrap">
+        <table class="rc-table rc-invoice-table">
+          <thead><tr><th>#</th><th>Description</th><th>HSN/SAC</th><th class="num">Qty</th><th>Unit</th><th class="num">Rate</th><th class="num">Taxable</th><th class="num">GST %</th><th class="num">Tax</th><th class="num">Amount</th></tr></thead>
+          <tbody id="rc-lines"></tbody>
+        </table>
+      </div>
+      <div class="rc-invoice-bottom">
+        <section class="rc-tax-summary"><b>Tax summary</b><div id="rc-tax-rows"></div>
+          <div class="rc-tax-groups" id="rc-tax-groups"></div></section>
+        <section class="rc-sums" id="rc-sums"></section>
+      </div>
+      <section class="rc-deposit-box" id="rc-deposit-box" hidden><b>Cylinder deposits &amp; returns</b><div id="rc-deposit-lines"></div></section>
+      <div class="rc-amount-words" id="rc-words"></div>
+      <div class="rc-invoice-footer">
+        <div class="rc-payment-block"><b>Payment / bank details</b><p id="rc-bank"></p><p id="rc-terms"></p>
+          <div class="rc-qr-block" id="rc-qr-block" hidden><small>Scan to pay via UPI</small><img id="rc-qr-image" alt="UPI payment QR code"></div>
+        </div>
+        <div class="rc-sign"><b>For <span id="rc-sign-name"></span></b><img id="rc-sign-image" alt="Digital signature" hidden><div id="rc-sign-line"></div><small>Authorized signatory</small></div>
+      </div>
+      <p class="rc-thanks">Thank you for your business.</p>
+    </article>
+    <div class="rc-signature-control" id="rc-signature-control" hidden>
+      <label><input type="checkbox" id="rc-signature-toggle"> Show digital signature on this invoice</label>
+      <small id="rc-signature-status">Changing this setting updates this saved invoice and its downloaded PDF.</small>
+    </div>
+    <div class="rc-actions">
+      <a class="btn btn-dark" id="rc-download-pdf" href="#">Download PDF</a>
+      <button class="btn btn-white" id="rc-print" type="button">Print</button>
+      <button class="btn btn-whatsapp" id="rc-wa" type="button">WhatsApp</button>
+      <a class="btn btn-orange" href="/sales?tab=new"><i data-icon="plus"></i>New sale</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/customers_common.js') }}"></script>
+<script src="{{ url_for('static', filename='js/sale_detail.js') }}"></script>
+{% endblock %}
