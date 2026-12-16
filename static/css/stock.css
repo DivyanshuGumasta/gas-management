@@ -46,7 +46,43 @@
 .btn-soft { background: #e3e2f0; color: var(--navy); }
 .btn-del { background: #fff; border: 1px solid #f0b4b4; color: var(--red); }
 
-.st-chips { margin-bottom: 12px; }
+#st-filter { position: relative; }
+#st-filter[data-filter-count]:not([data-filter-count="0"])::after {
+  content: attr(data-filter-count); min-width: 18px; height: 18px; padding: 0 5px;
+  display: inline-grid; place-items: center; border-radius: 10px;
+  background: var(--orange); color: #fff; font-size: 10px; font-weight: 700;
+}
+.st-history-filter { display: block; }
+.st-history-filter .st-filter-group {
+  margin: 0 0 15px; padding-bottom: 14px; border-bottom: 1px solid var(--line-soft);
+}
+.st-filter-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px;
+}
+.st-filter-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.st-filter-actions .link {
+  padding: 0; border: 0; background: transparent; color: var(--orange-dark); font-size: 11px; font-weight: 700;
+}
+.st-filter-actions .link:hover { text-decoration: underline; }
+.st-filter-sizes {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
+  max-height: 176px; overflow-y: auto; margin-bottom: 8px;
+}
+.st-filter-size {
+  min-width: 0; min-height: 36px; display: flex; align-items: center; gap: 8px;
+  padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
+  background: #f7f7fb; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.st-filter-size input { width: 15px; height: 15px; margin: 0; accent-color: var(--orange); flex: none; }
+.st-filter-group > .hint, .st-filter-group .hint {
+  display: block; margin: 7px 0 0; font-size: 11px; line-height: 1.45; color: var(--muted);
+}
+.st-filter-label { display: block; margin-bottom: 8px; }
+.st-filter-dates { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.st-filter-dates .field { min-width: 0; margin: 0; }
+.st-filter-dates input { width: 100%; min-width: 0; }
+.st-history-filter .form-error { margin: 0 0 8px; }
+@media (max-width: 480px) { .st-filter-dates { grid-template-columns: 1fr; } }
 .st-history .row { align-items: center; }
 .st-history .row-name small { font-size: 12px; }
 .st-changes { text-align: right; font-size: 13px; font-weight: 700; line-height: 1.5; white-space: nowrap; }

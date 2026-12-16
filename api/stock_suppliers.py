@@ -266,7 +266,7 @@ def cylinder_supplier_adjust(tid, sid):
         if d_full or d_empty:
             if c["full_qty"] + d_full < 0 or c["empty_qty"] + d_empty < 0:
                 raise ApiError("That is more than the stock you have in total for this size. Use Adjust stock on the size first.", 409)
-            mid = _movement(db, tid, "adjustment", full=d_full, empty=d_empty, note="Adjusted from supplier card")
+            mid = _movement(db, tid, "adjustment", full=d_full, empty=d_empty, note="Adjusted from supplier card", supplier_id=sid)
             db.execute("UPDATE cylinder_types SET full_qty=full_qty+?, empty_qty=empty_qty+? WHERE id=?", (d_full, d_empty, tid))
             db.execute("UPDATE supplier_items SET empty_qty=empty_qty+? WHERE supplier_id=? AND cylinder_type_id=?", (d_empty, sid, tid))
             if d_empty:
@@ -307,7 +307,7 @@ def damaged_add():
                 raise ApiError(f"{c['name']}: only {physical_have} {source} cylinder(s) are physically available across both modes.", 409, field=f"q{tid}")
             dep = _default_deposit(db, it, tid, supplier_id, c)
             mid = _movement(db, tid, "damaged", full=-qty if source == "full" else 0,
-                            empty=-qty if source == "empty" else 0, damaged=qty, note="Marked damaged")
+                            empty=-qty if source == "empty" else 0, damaged=qty, note="Marked damaged", supplier_id=supplier_id)
             db.execute(f"UPDATE cylinder_types SET {source}_qty={source}_qty-?, damaged_qty=damaged_qty+? WHERE id=?", (qty, qty, tid))
             if source == "full":
                 _take_full(db, tid, supplier_id, qty, "damaged", mid)
@@ -430,7 +430,7 @@ def damaged_send_back():
                 movement_note += f" · {note}"
             _movement(
                 db, tid, "damaged_send_back", ref_id=dispatch_id,
-                damaged=-qty, note=movement_note,
+                damaged=-qty, note=movement_note, supplier_id=sid,
             )
 
     return jsonify({"ok": True, "dispatch_id": dispatch_id, "date": dispatch_date, "items": len(parsed)})
@@ -456,7 +456,7 @@ def cylinder_send_back(tid):
             raise ApiError(f"Only {physical_empty} empty cylinder(s) are physically available.", 409, field="qty")
         supplier_id = _optional_supplier(db, data)
         dep = _default_deposit(db, data, tid, supplier_id, c)
-        _movement(db, tid, "sent_back", empty=-qty, note="Sent back to supplier")
+        _movement(db, tid, "sent_back", empty=-qty, note="Sent back to supplier", supplier_id=supplier_id)
         db.execute("UPDATE cylinder_types SET empty_qty=empty_qty-? WHERE id=?", (qty, tid))
         _take_empty(db, tid, supplier_id, qty)
         _deposit_event(db, tid, supplier_id, "refunded", qty, qty * dep, "Sent back to supplier", mode)

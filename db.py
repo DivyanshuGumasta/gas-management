@@ -127,7 +127,10 @@ def init_db(path: str | None = None) -> None:
             # Global mode separation. Existing records become normal records.
             "payments": {"record_mode": "TEXT NOT NULL DEFAULT 'normal'"},
             "supplier_payments": {"record_mode": "TEXT NOT NULL DEFAULT 'normal'"},
-            "stock_movements": {"record_mode": "TEXT NOT NULL DEFAULT 'normal'"},
+            "stock_movements": {
+                "record_mode": "TEXT NOT NULL DEFAULT 'normal'",
+                "supplier_id": "INTEGER REFERENCES suppliers(id)",
+            },
             "cylinder_ledger": {"record_mode": "TEXT NOT NULL DEFAULT 'normal'"},
             "catalog_stock_movements": {"record_mode": "TEXT NOT NULL DEFAULT 'normal'"},
             "catalog_sale_movements": {"record_mode": "TEXT NOT NULL DEFAULT 'normal'"},

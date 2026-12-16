@@ -4,7 +4,7 @@
   const { fmt, esc } = UI;
   const $ = (id) => document.getElementById(id);
   const PAGE = 30;
-  const state = { cylinders: [], items: [], histSize: "", histLimit: PAGE, histSeq: 0 };
+  const state = { cylinders: [], items: [], histFilters: { cylinderTypeIds: [], fromDate: "", toDate: "", supplierId: "" }, histLimit: PAGE, histSeq: 0 };
 
   /* ---------- small helpers ---------- */
   const money = (v) => fmt.money(v);
@@ -99,8 +99,7 @@
       : '<div class="st-empty"><b>No cylinders yet</b>Add your first cylinder size to start tracking stock.</div>';
     $("st-items").innerHTML = d.items.length ? d.items.map(itemCard).join("")
       : '<div class="st-empty"><b>No other items yet</b>Add things you sell besides gas, like gas pipes, regulators and stoves.</div>';
-    $("st-chips").innerHTML = '<button class="chip' + (state.histSize ? "" : " on") + '" data-size="" type="button">All</button>' +
-      d.cylinders.map((c) => '<button class="chip' + (String(c.id) === state.histSize ? " on" : "") + '" data-size="' + c.id + '" type="button">' + esc(c.name) + "</button>").join("");
+    updateHistoryFilterButton();
     Cust.renderIcons(document);
     if (window.Icons && Icons.render) Icons.render(document);
     document.dispatchEvent(new CustomEvent("stock:rendered"));
@@ -113,23 +112,121 @@
     return '<div class="row"><span class="row-name"><b>' + esc(r.title) + "</b><small>" + when(r.at) + (r.ref ? " · " + esc(r.ref) : "") + "</small></span>" +
       '<span class="st-changes">' + changes + "</span></div>";
   }
+
+  function updateHistoryFilterButton() {
+    const filters = state.histFilters;
+    const allIds = state.cylinders.map((c) => String(c.id));
+    const selected = (filters.cylinderTypeIds || []).map(String);
+    const sizeActive = selected.length > 0 && !(allIds.length > 0 && allIds.every((id) => selected.includes(id)));
+    const count = (sizeActive ? 1 : 0) + ((filters.fromDate || filters.toDate) ? 1 : 0) + (filters.supplierId ? 1 : 0);
+    $("st-filter").dataset.filterCount = String(count);
+  }
+
+  async function openHistoryFilter() {
+    let suppliers = [];
+    try {
+      const extra = await Api.get("/api/stock/extra");
+      suppliers = extra.suppliers || [];
+    } catch (e) {
+      toast("Could not load suppliers. " + e.message, "error");
+      return;
+    }
+
+    const current = state.histFilters;
+    const selected = new Set((current.cylinderTypeIds || []).map(String));
+    const sizeOptions = state.cylinders.length ? state.cylinders.map((c) =>
+      '<label class="st-filter-size"><input type="checkbox" data-size-option value="' + c.id + '"' +
+      (selected.has(String(c.id)) ? " checked" : "") + '><span>' + esc(c.name) + "</span></label>"
+    ).join("") : '<p class="hint">No cylinder sizes have been added yet.</p>';
+    const supplierOptions = '<option value="">All suppliers</option>' + suppliers.map((s) =>
+      '<option value="' + s.id + '"' + (String(current.supplierId || "") === String(s.id) ? " selected" : "") + '>' + esc(s.name) + "</option>"
+    ).join("");
+
+    const body = UI.openModal("Filter stock history");
+    body.innerHTML =
+      '<form class="st-history-filter" novalidate>' +
+        '<section class="st-filter-group">' +
+          '<div class="st-filter-heading"><b>Cylinder size</b><span class="st-filter-actions">' +
+            '<button type="button" class="link" data-size-select-all>Select all</button>' +
+            '<button type="button" class="link" data-size-clear>Clear selection</button></span></div>' +
+          '<div class="st-filter-sizes">' + sizeOptions + '</div>' +
+          '<small class="hint">Select multiple sizes. Leaving every size unchecked shows all sizes and other stock items.</small>' +
+        '</section>' +
+        '<section class="st-filter-group">' +
+          '<b class="st-filter-label">Time frame</b>' +
+          '<div class="two st-filter-dates">' +
+            '<label class="field"><span>From date</span><input class="input" type="date" name="from_date" value="' + esc(current.fromDate) + '"></label>' +
+            '<label class="field"><span>To date</span><input class="input" type="date" name="to_date" value="' + esc(current.toDate) + '"></label>' +
+          '</div>' +
+          '<small class="hint">Either date can be left empty. Both selected dates are included.</small>' +
+        '</section>' +
+        '<section class="st-filter-group">' +
+          '<label class="field"><span>Supplier</span><select class="amt" name="supplier_id">' + supplierOptions + '</select></label>' +
+        '</section>' +
+        '<div class="form-error" role="alert"></div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-white" data-clear-history-filters>Clear filters</button>' +
+          '<button type="button" class="btn btn-white" data-close>Cancel</button>' +
+          '<button type="submit" class="btn btn-dark">Apply filters</button></div>' +
+      '</form>';
+
+    const form = body.querySelector("form");
+    const error = form.querySelector(".form-error");
+    form.addEventListener("click", (event) => {
+      if (event.target.closest("[data-size-select-all]")) {
+        form.querySelectorAll("[data-size-option]").forEach((input) => { input.checked = true; });
+      } else if (event.target.closest("[data-size-clear]")) {
+        form.querySelectorAll("[data-size-option]").forEach((input) => { input.checked = false; });
+      } else if (event.target.closest("[data-clear-history-filters]")) {
+        form.querySelectorAll("[data-size-option]").forEach((input) => { input.checked = false; });
+        form.elements.from_date.value = "";
+        form.elements.to_date.value = "";
+        form.elements.supplier_id.value = "";
+        error.textContent = "";
+      }
+    });
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      error.textContent = "";
+      const fromDate = form.elements.from_date.value;
+      const toDate = form.elements.to_date.value;
+      if (fromDate && toDate && fromDate > toDate) {
+        error.textContent = "The From date cannot be after the To date.";
+        form.elements.from_date.focus();
+        return;
+      }
+      state.histFilters = {
+        cylinderTypeIds: [...form.querySelectorAll("[data-size-option]:checked")].map((input) => Number(input.value)),
+        fromDate,
+        toDate,
+        supplierId: form.elements.supplier_id.value,
+      };
+      state.histLimit = PAGE;
+      updateHistoryFilterButton();
+      UI.closeModal();
+      loadHistory();
+    });
+  }
+
   async function loadHistory() {
     const seq = ++state.histSeq;
+    const filters = state.histFilters;
     const p = new URLSearchParams({ limit: state.histLimit + 1 });
-    if (state.histSize) p.set("cylinder_type_id", state.histSize);
+    (filters.cylinderTypeIds || []).forEach((id) => p.append("cylinder_type_id", String(id)));
+    if (filters.fromDate) p.set("from", filters.fromDate);
+    if (filters.toDate) p.set("to", filters.toDate);
+    if (filters.supplierId) p.set("supplier_id", filters.supplierId);
     try {
       const rows = await Api.get("/api/stock/history?" + p);
       if (seq !== state.histSeq) return;
       const more = rows.length > state.histLimit;
       const shown = rows.slice(0, state.histLimit);
       $("st-history").innerHTML = shown.length ? shown.map(historyRow).join("")
-        : '<div class="state"><b>No stock movements yet</b>Purchases, sales and adjustments will show up here.</div>';
+        : '<div class="state"><b>No stock movements found</b>Try changing or clearing the filters.</div>';
       $("st-more").hidden = !more;
     } catch (e) {
       if (seq === state.histSeq) $("st-history").innerHTML = '<div class="state"><b>Could not load history</b>' + esc(e.message) + "</div>";
     }
   }
-
   async function load() {
     try {
       const d = await Api.get("/api/stock");
@@ -320,18 +417,8 @@
   $("st-add-item").addEventListener("click", addItem);
   $("st-add-item-top").addEventListener("click", addItem);
   $("st-retry").addEventListener("click", load);
-  $("st-filter").addEventListener("click", () => toast("The history filter is coming in the next step."));
+  $("st-filter").addEventListener("click", openHistoryFilter);
   $("st-more").addEventListener("click", () => { state.histLimit += PAGE; loadHistory(); });
-  $("st-chips").addEventListener("click", (e) => {
-    const b = e.target.closest(".chip"); if (!b) return;
-    state.histSize = b.dataset.size; state.histLimit = PAGE;
-    const exportWrap = document.querySelector('[data-scope="stock-history"]');
-    if (exportWrap) exportWrap.dataset.cylinderTypeId = state.histSize || "";
-    document.querySelectorAll("#st-chips .chip").forEach((c) => c.classList.toggle("on", c === b));
-    loadHistory();
-  });
   window.StockUI = { load, toast, state };   // used by stock_extra.js
-  const historyExport = document.querySelector('[data-scope="stock-history"]');
-  if (historyExport) historyExport.dataset.cylinderTypeId = state.histSize || "";
   load();
 })();

@@ -25,7 +25,8 @@ LOW_ITEM_MILLI = 2000  # an item is "LOW" at 2 (of its unit) or fewer
 MOVEMENT_LABEL = {
     "purchase": "Purchase", "sale": "Sale", "sale_cancel": "Sale cancelled", "adjustment": "Adjusted",
     "opening": "Opening stock", "damaged": "Damaged updated", "customer_return": "Empty returned",
-    "return": "Empty returned", "damaged_send_back": "Damaged cylinders sent back",
+    "return": "Empty returned", "sent_back": "Sent back to supplier",
+    "damaged_send_back": "Damaged cylinders sent back",
 }
 
 
@@ -68,10 +69,10 @@ def _item(db, iid):
     return visible_catalog_row(db, row)
 
 
-def _movement(db, tid, ref_type, ref_id=None, full=0, empty=0, damaged=0, note=None):
+def _movement(db, tid, ref_type, ref_id=None, full=0, empty=0, damaged=0, note=None, supplier_id=None):
     return db.execute(
-        "INSERT INTO stock_movements (cylinder_type_id, ref_type, ref_id, full_delta, empty_delta, damaged_delta, note,record_mode)"
-        " VALUES (?,?,?,?,?,?,?,?)", (tid, ref_type, ref_id, full, empty, damaged, note, active_mode())).lastrowid
+        "INSERT INTO stock_movements (cylinder_type_id, ref_type, ref_id, full_delta, empty_delta, damaged_delta, note, record_mode, supplier_id)"
+        " VALUES (?,?,?,?,?,?,?,?,?)", (tid, ref_type, ref_id, full, empty, damaged, note, active_mode(), supplier_id)).lastrowid
 
 
 def _item_movement(db, iid, delta_milli, kind, note=None):
@@ -165,51 +166,136 @@ def stock_overview():
 
 @api_bp.get("/stock/history")
 def stock_history():
-    """Newest first. ?limit=  (default 30, max 200)   ?cylinder_type_id=  one size only."""
+    """Newest first. Supports repeated cylinder_type_id, from, to and supplier_id."""
     db = get_db()
     limit = int_field(request.args.get("limit", 30), "Limit", minimum=1, maximum=200)
-    tid = request.args.get("cylinder_type_id")
-    params, where = [], ""
-    if tid:
-        where = " WHERE m.cylinder_type_id=?"
-        params.append(int_field(tid, "Cylinder", minimum=1))
+
+    # Repeated cylinder_type_id values support multi-select. Keep accepting the
+    # old single-value parameter for callers that still use it.
+    raw_type_ids = request.args.getlist("cylinder_type_id")
+    for raw in request.args.getlist("cylinder_type_ids"):
+        raw_type_ids.extend(str(raw).split(","))
+    type_ids = []
+    for raw in raw_type_ids:
+        if str(raw).strip():
+            tid = int_field(raw, "Cylinder", minimum=1)
+            if tid not in type_ids:
+                type_ids.append(tid)
+
+    active_type_ids = [r["id"] for r in db.execute(
+        "SELECT id FROM cylinder_types WHERE active=1 ORDER BY sort_order,id"
+    ).fetchall()]
+    # No selection means all sizes. Explicitly selecting every available size is
+    # also equivalent to All, so ordinary catalogue-item movements remain visible.
+    all_sizes_selected = not type_ids or set(type_ids) == set(active_type_ids)
+
+    def _parse_history_day(raw, field):
+        raw = (raw or "").strip()
+        if not raw:
+            return None
+        try:
+            parsed = date.fromisoformat(raw)
+        except ValueError:
+            raise ApiError("Enter a valid date.", field=field)
+        if parsed.isoformat() != raw:
+            raise ApiError("Enter a valid date.", field=field)
+        return parsed.isoformat()
+
+    from_day = _parse_history_day(request.args.get("from"), "from")
+    to_day = _parse_history_day(request.args.get("to"), "to")
+    if from_day and to_day and from_day > to_day:
+        raise ApiError("The From date cannot be after the To date.", field="from")
+
+    supplier_raw = (request.args.get("supplier_id") or "").strip()
+    supplier_id = int_field(supplier_raw, "Supplier", minimum=1) if supplier_raw else None
+    if supplier_id and not db.execute("SELECT 1 FROM suppliers WHERE id=?", (supplier_id,)).fetchone():
+        raise ApiError("Supplier not found.", 404, field="supplier_id")
+
     rows = []
-    for m in db.execute(
-        "SELECT m.id, COALESCE(dd.dispatch_date || ' 12:00:00', m.moved_at) AS moved_at, "
+    movement_time = "COALESCE(dd.dispatch_date || ' 12:00:00', m.moved_at)"
+    cylinder_where, cylinder_params = [], []
+    if type_ids and not all_sizes_selected:
+        cylinder_where.append("m.cylinder_type_id IN (" + ",".join("?" for _ in type_ids) + ")")
+        cylinder_params.extend(type_ids)
+    if from_day:
+        cylinder_where.append(f"substr({movement_time},1,10)>=?")
+        cylinder_params.append(from_day)
+    if to_day:
+        cylinder_where.append(f"substr({movement_time},1,10)<=?")
+        cylinder_params.append(to_day)
+    if supplier_id:
+        cylinder_where.append(
+            "(m.supplier_id=? OR p.supplier_id=? OR EXISTS ("
+            "SELECT 1 FROM damaged_cylinder_dispatch_items di "
+            "WHERE di.dispatch_id=m.ref_id AND di.cylinder_type_id=m.cylinder_type_id "
+            "AND di.supplier_id=?))"
+        )
+        cylinder_params.extend((supplier_id, supplier_id, supplier_id))
+
+    cylinder_sql = (
+        "SELECT m.id, " + movement_time + " AS moved_at, "
         "m.ref_type, m.note, m.full_delta, m.empty_delta, m.damaged_delta, t.name, "
         "COALESCE(p.number, s.number, CASE WHEN dd.id IS NOT NULL THEN 'Dispatch #' || dd.id END) AS number "
         "FROM stock_movements m "
         "JOIN cylinder_types t ON t.id=m.cylinder_type_id "
         "LEFT JOIN purchases p ON m.ref_type='purchase' AND p.id=m.ref_id "
         "LEFT JOIN sales s ON m.ref_type IN ('sale','sale_cancel') AND s.id=m.ref_id "
-        "LEFT JOIN damaged_cylinder_dispatches dd ON m.ref_type='damaged_send_back' AND dd.id=m.ref_id" + where +
-        " ORDER BY COALESCE(dd.dispatch_date || ' 12:00:00', m.moved_at) DESC, m.id DESC LIMIT ?",
-        params + [limit + 1]
-    ):
+        "LEFT JOIN damaged_cylinder_dispatches dd ON m.ref_type='damaged_send_back' AND dd.id=m.ref_id"
+        + (" WHERE " + " AND ".join(cylinder_where) if cylinder_where else "")
+        + f" ORDER BY {movement_time} DESC, m.id DESC LIMIT ?"
+    )
+    for m in db.execute(cylinder_sql, cylinder_params + [limit + 1]):
         changes = [{"n": n, "label": label} for n, label in
                    ((m["full_delta"], "Full"), (m["empty_delta"], "Empty"), (m["damaged_delta"], "Damaged")) if n]
         label = MOVEMENT_LABEL.get(m["ref_type"], (m["ref_type"] or "Change").replace("_", " ").capitalize())
         rows.append(((m["moved_at"], 1, m["id"]), {
             "id": f"c{m['id']}", "at": m["moved_at"], "title": f"{m['name']} · {label}",
-            "ref": m["number"] or (m["note"] if m["ref_type"] in ("adjustment", "opening") else None), "changes": changes}))
-    if not tid:
-        for m in db.execute(
-            "SELECT 'a' || a.id AS key, a.id, a.moved_at, a.kind, a.note, a.quantity_delta_milli AS d, i.name, i.unit, NULL AS number "
-            "FROM catalog_adjustments a JOIN catalog_items i ON i.id=a.item_id "
-            "UNION ALL SELECT 'p' || c.id, c.id, c.moved_at, 'purchase', c.note, c.quantity_delta_milli, i.name, i.unit, p.number "
-            "FROM catalog_stock_movements c JOIN catalog_items i ON i.id=c.item_id JOIN purchases p ON p.id=c.purchase_id "
-            "UNION ALL SELECT 's' || m.id, m.id, m.moved_at, m.kind, m.note, m.quantity_delta_milli, i.name, i.unit, s.number "
-            "FROM catalog_sale_movements m JOIN catalog_items i ON i.id=m.item_id JOIN sales s ON s.id=m.sale_id "
-            "ORDER BY 3 DESC, 2 DESC LIMIT ?", (limit + 1,)
-        ):
-            label = MOVEMENT_LABEL.get(m["kind"], m["kind"].capitalize())
-            rows.append(((m["moved_at"], 0, m["id"]), {
-                "id": m["key"], "at": m["moved_at"], "title": f"{m['name']} · {label}",
-                "ref": m["number"] or (m["note"] if m["kind"] in ("adjustment", "opening") else None),
-                "changes": [{"n": m["d"] / 1000, "label": m["unit"]}]}))
-    rows.sort(key=lambda x: x[0], reverse=True)
-    return jsonify([r[1] for r in rows[:limit + 1]])
+            "ref": m["number"] or (m["note"] if m["ref_type"] in ("adjustment", "opening") else None),
+            "changes": changes,
+        }))
 
+    # A subset of cylinder sizes intentionally shows cylinder movements only.
+    # All sizes / no size filter continues to include ordinary catalogue items.
+    if all_sizes_selected:
+        catalog_where, catalog_params = [], []
+        if from_day:
+            catalog_where.append("substr(moved_at,1,10)>=?")
+            catalog_params.append(from_day)
+        if to_day:
+            catalog_where.append("substr(moved_at,1,10)<=?")
+            catalog_params.append(to_day)
+        if supplier_id:
+            catalog_where.append("supplier_id=?")
+            catalog_params.append(supplier_id)
+        catalog_sql = (
+            "SELECT * FROM ("
+            "SELECT 'a' || a.id AS movement_key, a.id AS row_id, a.moved_at, a.kind, a.note, "
+            "a.quantity_delta_milli AS delta, i.name, i.unit, NULL AS number, NULL AS supplier_id "
+            "FROM catalog_adjustments a JOIN catalog_items i ON i.id=a.item_id "
+            "UNION ALL "
+            "SELECT 'p' || c.id, c.id, c.moved_at, 'purchase', c.note, c.quantity_delta_milli, "
+            "i.name, i.unit, p.number, p.supplier_id "
+            "FROM catalog_stock_movements c JOIN catalog_items i ON i.id=c.item_id "
+            "JOIN purchases p ON p.id=c.purchase_id "
+            "UNION ALL "
+            "SELECT 's' || sm.id, sm.id, sm.moved_at, sm.kind, sm.note, sm.quantity_delta_milli, "
+            "i.name, i.unit, s.number, NULL "
+            "FROM catalog_sale_movements sm JOIN catalog_items i ON i.id=sm.item_id "
+            "JOIN sales s ON s.id=sm.sale_id"
+            ") AS history"
+            + (" WHERE " + " AND ".join(catalog_where) if catalog_where else "")
+            + " ORDER BY moved_at DESC, row_id DESC LIMIT ?"
+        )
+        for m in db.execute(catalog_sql, catalog_params + [limit + 1]):
+            label = MOVEMENT_LABEL.get(m["kind"], m["kind"].capitalize())
+            rows.append(((m["moved_at"], 0, m["row_id"]), {
+                "id": m["movement_key"], "at": m["moved_at"], "title": f"{m['name']} · {label}",
+                "ref": m["number"] or (m["note"] if m["kind"] in ("adjustment", "opening") else None),
+                "changes": [{"n": m["delta"] / 1000, "label": m["unit"]}],
+            }))
+
+    rows.sort(key=lambda x: x[0], reverse=True)
+    return jsonify([row[1] for row in rows[:limit + 1]])
 
 # ---------- cylinders ----------
 def _cylinder_response(db, tid, status=200):
