@@ -4,3 +4,6 @@ waitress>=3.0.2,<4
 reportlab>=4.0,<5
 xlsxwriter>=3.2,<4
 Pillow>=10,<13
+winrt-Windows.ApplicationModel.DataTransfer>=4!10.0; platform_system == "Windows"
+winrt-Windows.Storage>=4!10.0; platform_system == "Windows"
+winrt-Windows.ApplicationModel.DataTransfer.Interop>=4.0.0; platform_system == "Windows"

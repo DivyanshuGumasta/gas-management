@@ -665,16 +665,92 @@ def supplier_update(sid):
 
 @api_bp.delete("/suppliers/<int:sid>")
 def supplier_delete(sid):
-    """Archive a supplier. History is retained; outstanding balances must be settled first."""
+    """Remove a supplier without breaking outstanding stock or historical records."""
     db = get_db()
     with transaction(db):
         s = supplier_row(sid)
-        if s["balance"] != 0:
-            raise ApiError(f"{s['name']} has an unsettled balance of {format_inr(s['balance'])}.", 409)
-        db.execute("UPDATE suppliers SET active = 0 WHERE id = ?", (sid,))
+
+        # Supplier balances and stock ownership are shared across Normal/Internal
+        # modes. Use the physical combined values, not the current UI-mode view.
+        physical = db.execute_unscoped(
+            """SELECT
+                s.opening_balance_paise
+                  + COALESCE((SELECT SUM(p.total_paise) FROM purchases p
+                              WHERE p.supplier_id=s.id AND p.status='active'),0)
+                  - COALESCE((SELECT SUM(sp.amount_paise) FROM supplier_payments sp
+                              WHERE sp.supplier_id=s.id AND sp.status='active'),0) AS balance,
+                COALESCE((SELECT SUM(si.empty_qty) FROM supplier_items si
+                          WHERE si.supplier_id=s.id),0) AS empty_qty,
+                COALESCE((SELECT SUM(sl.qty_left) FROM stock_lots sl
+                          WHERE sl.supplier_id=s.id),0) AS full_qty,
+                COALESCE((SELECT SUM(CASE cd.kind WHEN 'paid' THEN cd.qty ELSE -cd.qty END)
+                          FROM cylinder_deposits cd
+                          WHERE cd.supplier_id=s.id AND cd.status='active'),0) AS deposit_qty,
+                COALESCE((SELECT SUM(CASE cd.kind WHEN 'paid' THEN cd.amount_paise ELSE -cd.amount_paise END)
+                          FROM cylinder_deposits cd
+                          WHERE cd.supplier_id=s.id AND cd.status='active'),0) AS deposit_paise,
+                COALESCE((SELECT SUM(CASE e.kind WHEN 'received' THEN e.qty ELSE -e.qty END)
+                          FROM customer_deposit_events e
+                          WHERE e.supplier_id=s.id AND e.status='active'),0) AS customer_held_qty
+                FROM suppliers s WHERE s.id=?""",
+            (sid,),
+        ).fetchone()
+
+        if physical["balance"] != 0:
+            raise ApiError(
+                f"{s['name']} has an unsettled balance of {format_inr(physical['balance'])}.", 409
+            )
+        if int(physical["full_qty"] or 0) > 0:
+            raise ApiError(
+                f"{s['name']} still has {int(physical['full_qty'])} full cylinder(s) in stock. "
+                "Clear this supplier-linked stock before removing the supplier.", 409
+            )
+        if int(physical["empty_qty"] or 0) > 0:
+            raise ApiError(
+                f"{s['name']} still has {int(physical['empty_qty'])} empty cylinder(s) at the supplier. "
+                "Record their return to stock first.", 409
+            )
+        if int(physical["customer_held_qty"] or 0) > 0:
+            raise ApiError(
+                f"Customers still hold {int(physical['customer_held_qty'])} cylinder(s) linked to {s['name']}. "
+                "Record those returns before removing the supplier.", 409
+            )
+        if int(physical["deposit_qty"] or 0) > 0 or int(physical["deposit_paise"] or 0) > 0:
+            raise ApiError(
+                f"A supplier security deposit of {format_inr(physical['deposit_paise'])} is still held with "
+                f"{s['name']}. Settle it before removing the supplier.", 409
+            )
+
+        # Keep the supplier row when anything refers to it, so old purchases,
+        # payments, stock movements, invoice snapshots and reports stay valid.
+        history_count = db.execute_unscoped(
+            """SELECT
+                (SELECT COUNT(*) FROM purchases WHERE supplier_id=?) +
+                (SELECT COUNT(*) FROM supplier_payments WHERE supplier_id=?) +
+                (SELECT COUNT(*) FROM stock_lots WHERE supplier_id=?) +
+                (SELECT COUNT(*) FROM stock_movements WHERE supplier_id=?) +
+                (SELECT COUNT(*) FROM sale_lines WHERE supplier_id=?) +
+                (SELECT COUNT(*) FROM customer_deposit_events WHERE supplier_id=?) +
+                (SELECT COUNT(*) FROM cylinder_deposits WHERE supplier_id=?) +
+                (SELECT COUNT(*) FROM damaged_cylinder_dispatch_items WHERE supplier_id=?) +
+                (SELECT COUNT(*) FROM supplier_empty_movements WHERE supplier_id=?)""",
+            (sid, sid, sid, sid, sid, sid, sid, sid, sid),
+        ).fetchone()[0]
+
+        if history_count:
+            # This is a removal from active use, not a destructive deletion.
+            db.execute_unscoped("UPDATE suppliers SET active=0 WHERE id=?", (sid,))
+        else:
+            # A never-used supplier has no history to preserve. Remove only its
+            # configuration links before deleting the supplier itself.
+            db.execute_unscoped("DELETE FROM supplier_catalog_items WHERE supplier_id=?", (sid,))
+            db.execute_unscoped("DELETE FROM supplier_items WHERE supplier_id=?", (sid,))
+            db.execute_unscoped("DELETE FROM suppliers WHERE id=?", (sid,))
+
         remaining_supplier_id = sole_active_supplier_id(db)
         if remaining_supplier_id is not None:
             link_all_stock_to_supplier(db, remaining_supplier_id)
+
     return jsonify({"ok": True})
 
 

@@ -1,0 +1,8 @@
+Microsoft Edge WebView2 Evergreen Bootstrapper (official fwlink):
+https://go.microsoft.com/fwlink/p/?LinkId=2124703
+
+Microsoft documentation:
+https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution
+
+The build helper downloads this file and checks its Authenticode signature
+before NSIS embeds it in the installer.

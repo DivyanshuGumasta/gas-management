@@ -101,13 +101,19 @@ def main() -> None:
             # Keep PDF and Excel downloads working in the desktop window.
             webview.settings["ALLOW_DOWNLOADS"] = True
 
-            webview.create_window(
+            from windows_share import WindowsShareBridge
+
+            share_bridge = WindowsShareBridge(app)
+            window = webview.create_window(
                 TITLE,
                 url,
                 width=1366,
                 height=820,
                 min_size=(1000, 650),
+                js_api=share_bridge,
             )
+            # The native HWND is available once pywebview has shown its window.
+            window.events.shown += lambda *_: share_bridge.attach_window(window)
 
             webview.start()
 

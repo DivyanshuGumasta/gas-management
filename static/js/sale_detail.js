@@ -125,10 +125,27 @@
         credits > 0 ? ['Customer receipts / advances applied: ' + rupees(credits)] : [],
         Number(sale.due) > 0 ? ['Balance due: ' + rupees(sale.due)] : [], ['']).join('\n');
   }
-  $('rc-wa').addEventListener('click', () => {
-    const digits = ((sale.customer && sale.customer.phone) || '').replace(/\D/g, '');
-    const phone = digits.length === 10 ? '91' + digits : digits;
-    window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(whatsappText()), '_blank', 'noopener');
+
+  $('rc-wa').addEventListener('click', async () => {
+    const button = $('rc-wa');
+    if (!window.pywebview || !window.pywebview.api ||
+        typeof window.pywebview.api.share_invoice_pdf !== 'function') {
+      Cust.toast('Native invoice sharing is available in the Windows desktop application.', 'error');
+      return;
+    }
+
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Preparing share…';
+    try {
+      await window.pywebview.api.share_invoice_pdf(sid, whatsappText(), sale.number);
+      Cust.toast('Invoice ready. Choose WhatsApp in the Windows Share panel.');
+    } catch (error) {
+      Cust.toast(error && error.message ? error.message : 'Could not open Windows sharing.', 'error');
+    } finally {
+      button.disabled = false;
+      button.textContent = originalText;
+    }
   });
   $('rc-print').addEventListener('click', () => window.print());
   $('rc-retry').addEventListener('click', load);

@@ -125,12 +125,19 @@
   }
 
   $("sd-edit").addEventListener("click", () => SupplierUI.openSupplierForm({ supplier, onSaved: async () => { await loadSupplier(); setTab(activeTab); } }));
-  $("sd-archive").addEventListener("click", () => SupplierUI.openConfirm({
-    title: "Archive " + supplier.name + "?",
-    message: "This supplier will be hidden from active lists. Its purchase and payment history will remain available. Any outstanding payable or advance must be settled first.",
-    confirmLabel: "Archive supplier", danger: true,
-    onConfirm: async () => { await Api.del("/api/suppliers/" + sid); SupplierUI.toast("Supplier archived"); location.href = "/suppliers-purchases?tab=suppliers"; },
-  }));
+  $("sd-delete").addEventListener("click", () => {
+    if (!supplier) return;
+    SupplierUI.openConfirm({
+      title: "Remove " + supplier.name + "?",
+      message: "Their existing purchase, payment, stock and report history will be retained. The supplier will disappear from active lists; a supplier who has never been used is deleted completely. First settle any balance, clear supplier-linked full stock, return empty cylinders held by the supplier and settle any supplier security deposit.",
+      confirmLabel: "Yes, remove", danger: true,
+      onConfirm: async () => {
+        await Api.del("/api/suppliers/" + sid);
+        SupplierUI.toast(supplier.name + " removed");
+        location.href = "/suppliers-purchases?tab=suppliers";
+      },
+    });
+  });
   $("sd-new-purchase").addEventListener("click", () => { location.href = "/purchases/new?supplier=" + sid; });
   $("sd-pay").addEventListener("click", () => SupplierUI.openPaymentForm({ supplier, onSaved: async () => { await loadSupplier(); setTab(activeTab); } }));
   $("sd-statement").addEventListener("click", () => {
